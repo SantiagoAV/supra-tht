@@ -1,0 +1,334 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+
+import styles from "./page.module.css";
+
+const ORDER_TOTAL_USD = 349;
+
+type Bank = { code: string; name: string };
+
+type Quote = {
+  id: string;
+  initialAmount: number;
+  finalAmount: number;
+  rate: number;
+  fees: { transactionCost: number; clientTransactionCost: number };
+  expiresAt: string;
+};
+
+type PayerField =
+  | "firstName"
+  | "lastName"
+  | "email"
+  | "phone"
+  | "documentType"
+  | "documentNumber"
+  | "bankCode";
+
+type PayerDetails = Record<PayerField, string>;
+
+const fieldLabels: Record<PayerField, string> = {
+  firstName: "First name",
+  lastName: "Last name",
+  email: "Email address",
+  phone: "Phone number",
+  documentType: "Document type",
+  documentNumber: "Document number",
+  bankCode: "Bank",
+};
+
+const initialPayerDetails: PayerDetails = {
+  firstName: "",
+  lastName: "",
+  email: "",
+  phone: "",
+  documentType: "",
+  documentNumber: "",
+  bankCode: "",
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isBank(value: unknown): value is Bank {
+  return isRecord(value) && typeof value.code === "string" && typeof value.name === "string";
+}
+
+function isQuote(value: unknown): value is Quote {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    typeof value.initialAmount === "number" &&
+    typeof value.finalAmount === "number" &&
+    typeof value.rate === "number" &&
+    isRecord(value.fees) &&
+    typeof value.fees.transactionCost === "number" &&
+    typeof value.fees.clientTransactionCost === "number" &&
+    typeof value.expiresAt === "string"
+  );
+}
+
+function parseErrorMessage(value: unknown, fallback: string): string {
+  return isRecord(value) && typeof value.error === "string" ? value.error : fallback;
+}
+
+function validateField(field: PayerField, value: string): string | undefined {
+  if (!value.trim()) {
+    return `${fieldLabels[field]} is required.`;
+  }
+
+  if (field === "email" && !/^\S+@\S+\.\S+$/.test(value)) {
+    return "Enter a valid email address.";
+  }
+
+  if (field === "phone" && !/^\+?[0-9()\s-]{7,20}$/.test(value)) {
+    return "Enter a valid phone number.";
+  }
+}
+
+function formatCopMinorUnits(amount: number): string {
+  return new Intl.NumberFormat("es-CO", {
+    style: "currency",
+    currency: "COP",
+    maximumFractionDigits: 0,
+  }).format(amount / 100);
+}
+
+function formatUsdMinorUnits(amount: number): string {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(amount / 100);
+}
+
+function formatTimeRemaining(milliseconds: number): string {
+  const totalSeconds = Math.max(0, Math.ceil(milliseconds / 1_000));
+  return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
+}
+
+export default function CollectionForm() {
+  const [payerDetails, setPayerDetails] = useState<PayerDetails>(initialPayerDetails);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<PayerField, string>>>({});
+  const [banks, setBanks] = useState<Bank[]>([]);
+  const [banksError, setBanksError] = useState<string | null>(null);
+  const [isLoadingBanks, setIsLoadingBanks] = useState(true);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [isRequestingQuote, setIsRequestingQuote] = useState(false);
+  const [currentTime, setCurrentTime] = useState(() => Date.now());
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadBanks() {
+      try {
+        const response = await fetch("/api/banks", { signal: controller.signal });
+        const payload: unknown = await response.json();
+
+        if (!response.ok || !isRecord(payload) || !Array.isArray(payload.banks)) {
+          throw new Error(parseErrorMessage(payload, "Bank options are temporarily unavailable."));
+        }
+
+        const availableBanks = payload.banks.filter(isBank);
+        if (availableBanks.length === 0) {
+          throw new Error("Bank options are temporarily unavailable.");
+        }
+
+        setBanks(availableBanks);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setBanksError(
+            error instanceof Error ? error.message : "Bank options are temporarily unavailable.",
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingBanks(false);
+        }
+      }
+    }
+
+    void loadBanks();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!quote) {
+      return;
+    }
+
+    const interval = window.setInterval(() => setCurrentTime(Date.now()), 1_000);
+    return () => window.clearInterval(interval);
+  }, [quote]);
+
+  const quoteTimeRemaining = useMemo(() => {
+    if (!quote) {
+      return 0;
+    }
+
+    const expiryTime = Date.parse(quote.expiresAt);
+    return Number.isFinite(expiryTime) ? expiryTime - currentTime : 0;
+  }, [currentTime, quote]);
+  const quoteHasExpired = quote !== null && quoteTimeRemaining <= 0;
+
+  function updateField(field: PayerField, value: string) {
+    setPayerDetails((current) => ({ ...current, [field]: value }));
+    setFieldErrors((current) => ({ ...current, [field]: undefined }));
+  }
+
+  function validatePayerField(field: PayerField) {
+    setFieldErrors((current) => ({
+      ...current,
+      [field]: validateField(field, payerDetails[field]),
+    }));
+  }
+
+  async function requestQuote() {
+    setQuoteError(null);
+    setIsRequestingQuote(true);
+
+    try {
+      const response = await fetch("/api/quote", { method: "POST" });
+      const payload: unknown = await response.json();
+
+      if (!response.ok || !isQuote(payload)) {
+        throw new Error(parseErrorMessage(payload, "Quoting is temporarily unavailable."));
+      }
+
+      setQuote(payload);
+      setCurrentTime(Date.now());
+    } catch (error) {
+      setQuoteError(error instanceof Error ? error.message : "Quoting is temporarily unavailable.");
+    } finally {
+      setIsRequestingQuote(false);
+    }
+  }
+
+  return (
+    <main className={styles.page}>
+      <section className={styles.shell} aria-labelledby="collection-title">
+        <header className={styles.header}>
+          <span className={styles.brand}>Supra</span>
+          <span className={styles.orderTotal}>USD {ORDER_TOTAL_USD.toFixed(2)}</span>
+        </header>
+
+        <div className={styles.content}>
+          <div className={styles.intro}>
+            <h1 id="collection-title">Pay your USD purchase in COP</h1>
+            <p>Shipping is excluded. Get a quote before continuing to payment.</p>
+          </div>
+
+          <section className={styles.quoteAction} aria-labelledby="quote-title">
+            <div>
+              <h2 id="quote-title">Get a COP quote</h2>
+              <p>You can refresh the quote at any time.</p>
+            </div>
+            <button type="button" onClick={() => void requestQuote()} disabled={isRequestingQuote}>
+              {isRequestingQuote ? "Getting quote…" : quote ? "Refresh quote" : "Get quote"}
+            </button>
+          </section>
+
+          {quoteError ? <p className={styles.formError}>{quoteError}</p> : null}
+
+          {quote ? (
+            <section
+              className={`${styles.quoteCard} ${quoteHasExpired ? styles.expiredQuote : ""}`}
+              aria-live="polite"
+            >
+              <div className={styles.quoteHeader}>
+                <div>
+                  <span className={styles.label}>You pay</span>
+                  <strong>{formatCopMinorUnits(quote.initialAmount)}</strong>
+                </div>
+                <div className={styles.timer}>
+                  <span>{quoteHasExpired ? "Expired" : "Expires in"}</span>
+                  <strong>{formatTimeRemaining(quoteTimeRemaining)}</strong>
+                </div>
+              </div>
+              <dl className={styles.quoteDetails}>
+                <div>
+                  <dt>You receive</dt>
+                  <dd>{formatUsdMinorUnits(quote.finalAmount)}</dd>
+                </div>
+                <div>
+                  <dt>Rate</dt>
+                  <dd>{quote.rate.toLocaleString("es-CO", { maximumFractionDigits: 2 })} COP / USD</dd>
+                </div>
+                <div>
+                  <dt>Fees</dt>
+                  <dd>
+                    {formatUsdMinorUnits(quote.fees.transactionCost)} +{" "}
+                    {formatUsdMinorUnits(quote.fees.clientTransactionCost)}
+                  </dd>
+                </div>
+              </dl>
+              {quoteHasExpired ? <p>Get a new quote before paying.</p> : null}
+            </section>
+          ) : null}
+
+          <section className={styles.payerSection} aria-labelledby="payer-title">
+            <div className={styles.sectionHeader}>
+              <div>
+                <h2 id="payer-title">Payer details</h2>
+                <p>These are needed when you continue to payment.</p>
+              </div>
+              <span>Required for payment</span>
+            </div>
+
+            <div className={styles.fieldGrid}>
+              <Field label="First name" name="firstName" value={payerDetails.firstName} error={fieldErrors.firstName} autoComplete="given-name" onBlur={() => validatePayerField("firstName")} onChange={(value) => updateField("firstName", value)} />
+              <Field label="Last name" name="lastName" value={payerDetails.lastName} error={fieldErrors.lastName} autoComplete="family-name" onBlur={() => validatePayerField("lastName")} onChange={(value) => updateField("lastName", value)} />
+              <Field label="Email" name="email" type="email" value={payerDetails.email} error={fieldErrors.email} autoComplete="email" onBlur={() => validatePayerField("email")} onChange={(value) => updateField("email", value)} />
+              <Field label="Phone" name="phone" type="tel" value={payerDetails.phone} error={fieldErrors.phone} autoComplete="tel" onBlur={() => validatePayerField("phone")} onChange={(value) => updateField("phone", value)} />
+              <label className={styles.field}>
+                <span>Document type</span>
+                <select name="documentType" value={payerDetails.documentType} aria-invalid={Boolean(fieldErrors.documentType)} aria-describedby={fieldErrors.documentType ? "documentType-error" : undefined} onBlur={() => validatePayerField("documentType")} onChange={(event) => updateField("documentType", event.target.value)}>
+                  <option value="">Select</option>
+                  <option value="CC">Colombian ID (CC)</option>
+                  <option value="CE">Foreign ID (CE)</option>
+                  <option value="PASSPORT">Passport</option>
+                </select>
+                {fieldErrors.documentType ? <span className={styles.fieldError} id="documentType-error">{fieldErrors.documentType}</span> : null}
+              </label>
+              <Field label="Document number" name="documentNumber" value={payerDetails.documentNumber} error={fieldErrors.documentNumber} onBlur={() => validatePayerField("documentNumber")} onChange={(value) => updateField("documentNumber", value)} />
+              <label className={`${styles.field} ${styles.fullWidth}`}>
+                <span>Bank</span>
+                <select name="bankCode" value={payerDetails.bankCode} disabled={isLoadingBanks || Boolean(banksError)} aria-invalid={Boolean(fieldErrors.bankCode)} aria-describedby={fieldErrors.bankCode ? "bankCode-error" : undefined} onBlur={() => validatePayerField("bankCode")} onChange={(event) => updateField("bankCode", event.target.value)}>
+                  <option value="">{isLoadingBanks ? "Loading banks…" : "Select your bank"}</option>
+                  {banks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name}</option>)}
+                </select>
+                {banksError ? <span className={styles.fieldError}>{banksError}</span> : null}
+                {fieldErrors.bankCode ? <span className={styles.fieldError} id="bankCode-error">{fieldErrors.bankCode}</span> : null}
+              </label>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+type FieldProps = {
+  label: string;
+  name: PayerField;
+  value: string;
+  error?: string;
+  type?: "email" | "tel" | "text";
+  autoComplete?: string;
+  onBlur: () => void;
+  onChange: (value: string) => void;
+};
+
+function Field({ label, name, value, error, type = "text", autoComplete, onBlur, onChange }: FieldProps) {
+  const errorId = `${name}-error`;
+
+  return (
+    <label className={styles.field}>
+      <span>{label}</span>
+      <input name={name} type={type} value={value} autoComplete={autoComplete} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} onBlur={onBlur} onChange={(event) => onChange(event.target.value)} />
+      {error ? <span className={styles.fieldError} id={errorId}>{error}</span> : null}
+    </label>
+  );
+}

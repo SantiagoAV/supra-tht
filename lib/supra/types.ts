@@ -21,7 +21,10 @@ export type SupraQuote = {
   initialAmount: number;
   finalAmount: number;
   rate: number;
-  fees: Record<string, unknown>;
+  fees: {
+    transactionCost: number;
+    clientTransactionCost: number;
+  };
 };
 
 export type SupraPayin = {
@@ -52,14 +55,6 @@ function requiredString(value: unknown, field: string): string {
 function requiredAmount(value: unknown, field: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new SupraServiceError(`Supra response has an invalid ${field}.`);
-  }
-
-  return value;
-}
-
-function requiredRecord(value: unknown, field: string): JsonRecord {
-  if (!isRecord(value)) {
-    throw new SupraServiceError(`Supra response is missing ${field}.`);
   }
 
   return value;
@@ -129,12 +124,21 @@ export function parseQuote(value: unknown): SupraQuote {
 
   return {
     id: normaliseId(quote.id, "quote ID"),
-    confirmationToken: requiredString(quote.confirmationToken, "quote confirmation token"),
+    confirmationToken: requiredString(
+      quote.exchangeConfirmationToken,
+      "quote confirmation token",
+    ),
     expiresAt: requiredString(quote.expiresAt, "quote expiry"),
     initialAmount: requiredAmount(quote.initialAmount, "quote initial amount"),
     finalAmount: requiredAmount(quote.finalAmount, "quote final amount"),
-    rate: requiredAmount(quote.rate, "quote rate"),
-    fees: requiredRecord(quote.fees, "quote fees"),
+    rate: requiredAmount(quote.exchangeRate, "quote exchange rate"),
+    fees: {
+      transactionCost: requiredAmount(quote.transactionCost, "quote transaction cost"),
+      clientTransactionCost: requiredAmount(
+        quote.clientTransactionCost,
+        "quote client transaction cost",
+      ),
+    },
   };
 }
 

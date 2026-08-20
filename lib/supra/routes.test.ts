@@ -65,12 +65,13 @@ test("quote route selects the first stable-sorted operation type and returns exp
     quoteBodies.push(JSON.parse(String(init?.body)));
     return jsonResponse({
       id: "quote-1",
-      confirmationToken: "confirmation-token",
+      exchangeConfirmationToken: "confirmation-token",
       expiresAt: "2026-08-19T12:05:00.000Z",
       initialAmount: 1_400_000,
       finalAmount: 34_900,
-      rate: 4_011.46,
-      fees: { amount: 0 },
+      exchangeRate: 4_011.46,
+      transactionCost: 0,
+      clientTransactionCost: 0,
     });
   }, async () => {
     const response = await createQuote();
@@ -89,7 +90,7 @@ test("quote route selects the first stable-sorted operation type and returns exp
       initialAmount: 1_400_000,
       finalAmount: 34_900,
       rate: 4_011.46,
-      fees: { amount: 0 },
+      fees: { transactionCost: 0, clientTransactionCost: 0 },
       expiresAt: "2026-08-19T12:05:00.000Z",
     });
   });
