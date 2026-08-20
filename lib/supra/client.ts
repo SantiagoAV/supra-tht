@@ -33,7 +33,19 @@ type QuoteRequest = {
   finalAmount: number;
 };
 
-type PayinRequest = Record<string, unknown>;
+export type PayinRequest = {
+  currency: "COP";
+  amount: number;
+  documentType: "CC" | "NIT" | "CE" | "PA";
+  document: string;
+  email: string;
+  cellPhone: string;
+  fullName: string;
+  description: string;
+  redirectUrl: string;
+  bankCode: string;
+  quoteId: string;
+};
 
 export class SupraClient {
   private readonly baseUrl: string;
@@ -108,7 +120,6 @@ export class SupraClient {
         ...(init.body ? { "Content-Type": "application/json" } : {}),
       },
     });
-
     return parseResponse(response);
   }
 

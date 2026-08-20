@@ -1,0 +1,65 @@
+.page {
+  display: grid;
+  min-height: 100%;
+  place-items: center;
+  padding: 24px;
+}
+
+.card {
+  display: grid;
+  width: min(100%, 460px);
+  gap: 16px;
+  padding: 30px;
+  border: 1px solid #dbe3ea;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 12px 30px rgb(26 49 73 / 8%);
+}
+
+.brand {
+  color: #173147;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.7px;
+}
+
+.card h1 {
+  color: #152e43;
+  font-size: 30px;
+  letter-spacing: -0.03em;
+}
+
+.card p {
+  color: #607180;
+  line-height: 1.5;
+}
+
+.card button,
+.secondaryLink {
+  min-height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  color: #fff;
+  background: #173147;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+}
+
+.card button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.secondaryLink {
+  color: #173147;
+  background: #e9eff3;
+}
+
+.balance {
+  color: #12615e;
+  font-size: 36px;
+  letter-spacing: -0.04em;
+}

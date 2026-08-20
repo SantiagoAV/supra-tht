@@ -25,7 +25,7 @@ test("obtains a fresh token for every Supra API request", async () => {
 
       if (url.endsWith("/v1/auth/token")) {
         tokenCalls += 1;
-        return jsonResponse({ accessToken: `token-${tokenCalls}` });
+        return jsonResponse({ token: `token-${tokenCalls}` });
       }
 
       return jsonResponse([{ id: tokenCalls }]);
@@ -48,7 +48,7 @@ test("uses the documented token payload and hides failed service responses", asy
     clientSecret: "client-secret",
     fetchImplementation: async (input) => {
       if (String(input).endsWith("/v1/auth/token")) {
-        return jsonResponse({ accessToken: "single-use-token" });
+        return jsonResponse({ token: "single-use-token" });
       }
 
       return jsonResponse({ unexpected: true });

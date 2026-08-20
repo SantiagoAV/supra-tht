@@ -16,14 +16,14 @@ export type SupraBank = {
 
 export type SupraQuote = {
   id: string;
-  confirmationToken: string;
   expiresAt: string;
   initialAmount: number;
   finalAmount: number;
+  finalAmountWithoutFee: number;
   rate: number;
   fees: {
     transactionCost: number;
-    clientTransactionCost: number;
+    clientTransactionCost?: number;
   };
 };
 
@@ -95,10 +95,22 @@ function normaliseId(value: unknown, field: string): string {
 
 export function parseAccessToken(value: unknown): string {
   const response = responseRecord(value, "authentication");
-  return requiredString(response.accessToken, "accessToken");
+  return requiredString(response.token, "token");
 }
 
 export function parseOperationTypes(value: unknown): SupraOperationType[] {
+  if (isRecord(value) && !Array.isArray(value.data)) {
+    const operationTypes = Object.entries(value);
+
+    if (
+      operationTypes.every(
+        ([id, name]) => id.trim() !== "" && typeof name === "string" && name.trim() !== "",
+      )
+    ) {
+      return operationTypes.map(([id]) => ({ id }));
+    }
+  }
+
   return responseCollection(value, "operation types").map((item) => {
     const operationType = responseRecord(item, "operation type");
 
@@ -114,7 +126,7 @@ export function parseBanks(value: unknown): SupraBank[] {
 
     return {
       code: requiredString(bank.bankCode, "bank code"),
-      name: requiredString(bank.name, "bank name"),
+      name: requiredString(bank.bankName, "bank name"),
     };
   });
 }
@@ -124,20 +136,24 @@ export function parseQuote(value: unknown): SupraQuote {
 
   return {
     id: normaliseId(quote.id, "quote ID"),
-    confirmationToken: requiredString(
-      quote.exchangeConfirmationToken,
-      "quote confirmation token",
-    ),
     expiresAt: requiredString(quote.expiresAt, "quote expiry"),
     initialAmount: requiredAmount(quote.initialAmount, "quote initial amount"),
     finalAmount: requiredAmount(quote.finalAmount, "quote final amount"),
+    finalAmountWithoutFee: requiredAmount(
+      quote.finalAmountWithoutFee,
+      "quote final amount without fee",
+    ),
     rate: requiredAmount(quote.exchangeRate, "quote exchange rate"),
     fees: {
       transactionCost: requiredAmount(quote.transactionCost, "quote transaction cost"),
-      clientTransactionCost: requiredAmount(
-        quote.clientTransactionCost,
-        "quote client transaction cost",
-      ),
+      ...(quote.clientTransactionCost === undefined
+        ? {}
+        : {
+            clientTransactionCost: requiredAmount(
+              quote.clientTransactionCost,
+              "quote client transaction cost",
+            ),
+          }),
     },
   };
 }
