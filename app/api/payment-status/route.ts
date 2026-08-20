@@ -1,13 +1,26 @@
 import { SupraClient } from "../../../lib/supra/client.ts";
+import { verifyPayinProof } from "../../../lib/supra/payin-proof.ts";
 
-function payinIdFrom(request: Request): string | null {
-  const id = new URL(request.url).searchParams.get("id");
-  return id?.trim() || null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export async function GET(request: Request) {
-  const payinId = payinIdFrom(request);
-  if (!payinId) {
+async function paymentProofFrom(request: Request): Promise<string | null> {
+  try {
+    const body: unknown = await request.json();
+    return isRecord(body) && typeof body.statusProof === "string" ? body.statusProof : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function POST(request: Request) {
+  const statusProof = await paymentProofFrom(request);
+
+  let payinId: string;
+  try {
+    payinId = verifyPayinProof(statusProof).payinId;
+  } catch {
     return Response.json({ error: "Payment status cannot be verified." }, { status: 400 });
   }
 

@@ -4,14 +4,16 @@ import {
   parseAccessToken,
   parseBalances,
   parseBanks,
+  parseCreatedPayin,
   parseOperationTypes,
-  parsePayin,
+  parsePayinStatus,
   parseQuote,
   SupraServiceError,
   type SupraBalance,
   type SupraBank,
   type SupraOperationType,
-  type SupraPayin,
+  type SupraCreatedPayin,
+  type SupraPayinStatus,
   type SupraQuote,
 } from "./types.ts";
 
@@ -82,22 +84,22 @@ export class SupraClient {
     );
   }
 
-  async createPayin(request: PayinRequest): Promise<SupraPayin> {
+  async createPayin(request: PayinRequest): Promise<SupraCreatedPayin> {
     return this.authorizedRequest(
       "/v1/payin/payment",
       {
         method: "POST",
         body: JSON.stringify(request),
       },
-      parsePayin,
+      parseCreatedPayin,
     );
   }
 
-  async getPayin(id: string): Promise<SupraPayin> {
+  async getPayin(id: string): Promise<SupraPayinStatus> {
     return this.authorizedRequest(
       `/v1/payin/payment/${encodeURIComponent(id)}`,
       { method: "GET" },
-      parsePayin,
+      parsePayinStatus,
     );
   }
 

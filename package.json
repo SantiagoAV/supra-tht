@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --conditions=react-server --experimental-strip-types --test lib/supra/*.test.ts"
+    "test": "node --conditions=react-server --experimental-strip-types --test lib/*.test.ts lib/supra/*.test.ts",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "next": "16.3.1",
@@ -16,6 +17,7 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.62.1",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",

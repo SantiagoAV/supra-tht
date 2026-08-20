@@ -2,15 +2,24 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { GET as getBanks } from "../../app/api/banks/route.ts";
-import { GET as getPaymentStatus } from "../../app/api/payment-status/route.ts";
+import { POST as getPaymentStatus } from "../../app/api/payment-status/route.ts";
 import { POST as createPayin } from "../../app/api/payin/route.ts";
 import { POST as createQuote } from "../../app/api/quote/route.ts";
 import { createQuoteProof, verifyQuoteProof } from "./quote-proof.ts";
+import { createPayinProof, verifyPayinProof } from "./payin-proof.ts";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { "Content-Type": "application/json" },
+  });
+}
+
+function paymentStatusRequest(statusProof: string): Request {
+  return new Request("https://portal.example/api/payment-status", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ statusProof }),
   });
 }
 
@@ -21,12 +30,12 @@ async function withMockedSupra(
   const originalFetch = globalThis.fetch;
   const originalClientId = process.env.SUPRA_CLIENT_ID;
   const originalClientSecret = process.env.SUPRA_CLIENT_SECRET;
-  const originalQuoteSigningSecret = process.env.QUOTE_SIGNING_SECRET;
+  const originalProofSigningSecret = process.env.PROOF_SIGNING_SECRET;
 
   globalThis.fetch = fetchImplementation;
   process.env.SUPRA_CLIENT_ID = "client-id";
   process.env.SUPRA_CLIENT_SECRET = "client-secret";
-  process.env.QUOTE_SIGNING_SECRET = "quote-signing-secret";
+  process.env.PROOF_SIGNING_SECRET = "proof-signing-secret";
 
   try {
     await run();
@@ -34,7 +43,7 @@ async function withMockedSupra(
     globalThis.fetch = originalFetch;
     process.env.SUPRA_CLIENT_ID = originalClientId;
     process.env.SUPRA_CLIENT_SECRET = originalClientSecret;
-    process.env.QUOTE_SIGNING_SECRET = originalQuoteSigningSecret;
+    process.env.PROOF_SIGNING_SECRET = originalProofSigningSecret;
   }
 }
 
@@ -75,7 +84,7 @@ test("quote route selects the first stable-sorted operation type and returns exp
     return jsonResponse({
       id: "quote-1",
       expiresAt: "2026-08-19T12:05:00.000Z",
-      initialAmount: 1_400_000,
+      initialAmount: 140_000_000,
       finalAmount: 35_900,
       finalAmountWithoutFee: 34_900,
       exchangeRate: 4_011.46,
@@ -106,7 +115,7 @@ test("quote route selects the first stable-sorted operation type and returns exp
       },
       {
       id: "quote-1",
-      initialAmount: 1_400_000,
+      initialAmount: 140_000_000,
       finalAmount: 35_900,
       finalAmountWithoutFee: 34_900,
       rate: 4_011.46,
@@ -120,7 +129,7 @@ test("quote route selects the first stable-sorted operation type and returns exp
       {
         quoteId: "quote-1",
         initialCurrency: "COP",
-        initialAmount: 1_400_000,
+        initialAmount: 140_000_000,
         finalCurrency: "USD",
         finalAmount: 35_900,
         finalAmountWithoutFee: 34_900,
@@ -179,7 +188,7 @@ test("Payin route maps payer details and a quote to Supra's payment request", { 
           quoteProof: createQuoteProof({
             quoteId: "quote-1",
             initialCurrency: "COP",
-            initialAmount: 1_400_000,
+            initialAmount: 140_000_000,
             finalCurrency: "USD",
             finalAmount: 35_900,
             finalAmountWithoutFee: 34_900,
@@ -202,7 +211,7 @@ test("Payin route maps payer details and a quote to Supra's payment request", { 
     assert.deepEqual(payinBodies, [
       {
         currency: "COP",
-        amount: 1_400_000,
+        amount: 140_000_000,
         documentType: "CC",
         document: "123456",
         email: "ada@example.com",
@@ -214,10 +223,9 @@ test("Payin route maps payer details and a quote to Supra's payment request", { 
         quoteId: "quote-1",
       },
     ]);
-    assert.deepEqual(await response.json(), {
-      id: "payin-1",
-      paymentLink: "https://payments.supra.example/pay/payin-1",
-    });
+    const payload = await response.json();
+    assert.equal(payload.paymentLink, "https://payments.supra.example/pay/payin-1");
+    assert.deepEqual(verifyPayinProof(payload.statusProof), { payinId: "payin-1" });
   });
 });
 
@@ -231,7 +239,7 @@ test("Payin route rejects a modified quote proof without calling Supra", { concu
     const validProof = createQuoteProof({
       quoteId: "quote-1",
       initialCurrency: "COP",
-      initialAmount: 1_400_000,
+      initialAmount: 140_000_000,
       finalCurrency: "USD",
       finalAmount: 35_900,
       finalAmountWithoutFee: 34_900,
@@ -296,11 +304,9 @@ test("payment-status returns only the Payin status until it is PAID", { concurre
       return jsonResponse({ token: "single-use-token" });
     }
 
-    return jsonResponse({ id: "payin-1", paymentLink: "https://payments.example/pay", status: "PENDING" });
+    return jsonResponse({ status: "PENDING" });
   }, async () => {
-    const response = await getPaymentStatus(
-      new Request("https://portal.example/api/payment-status?id=payin-1"),
-    );
+    const response = await getPaymentStatus(paymentStatusRequest(createPayinProof({ payinId: "payin-1" })));
 
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { status: "PENDING" });
@@ -319,7 +325,7 @@ test("payment-status returns the USD balance only after Payin is PAID", { concur
     }
 
     if (url.endsWith("/v1/payin/payment/payin-1")) {
-      return jsonResponse({ id: "payin-1", paymentLink: "https://payments.example/pay", status: "PAID" });
+      return jsonResponse({ status: "PAID" });
     }
 
     return jsonResponse([
@@ -327,9 +333,7 @@ test("payment-status returns the USD balance only after Payin is PAID", { concur
       { currency: "usd", amount: 349 },
     ]);
   }, async () => {
-    const response = await getPaymentStatus(
-      new Request("https://portal.example/api/payment-status?id=payin-1"),
-    );
+    const response = await getPaymentStatus(paymentStatusRequest(createPayinProof({ payinId: "payin-1" })));
 
     assert.equal(response.status, 200);
     assert.equal(tokenNumber, 2);
@@ -348,16 +352,37 @@ test("payment-status confirms PAID when the USD balance is unavailable", { concu
     }
 
     if (url.endsWith("/v1/payin/payment/payin-1")) {
-      return jsonResponse({ id: "payin-1", paymentLink: "https://payments.example/pay", status: "PAID" });
+      return jsonResponse({ status: "PAID" });
     }
 
     return jsonResponse([{ currency: "cop", amount: 1_000_000 }]);
   }, async () => {
-    const response = await getPaymentStatus(
-      new Request("https://portal.example/api/payment-status?id=payin-1"),
-    );
+    const response = await getPaymentStatus(paymentStatusRequest(createPayinProof({ payinId: "payin-1" })));
 
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { status: "PAID", balance: null });
+  });
+});
+
+test("payment-status rejects modified proofs and raw Payin IDs without calling Supra", { concurrency: false }, async () => {
+  let calledSupra = false;
+
+  await withMockedSupra(async () => {
+    calledSupra = true;
+    return jsonResponse({});
+  }, async () => {
+    const proof = createPayinProof({ payinId: "payin-1" });
+    const modifiedProofResponse = await getPaymentStatus(paymentStatusRequest(`${proof.slice(0, -1)}x`));
+    const rawIdResponse = await getPaymentStatus(
+      new Request("https://portal.example/api/payment-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ payinId: "payin-1" }),
+      }),
+    );
+
+    assert.equal(modifiedProofResponse.status, 400);
+    assert.equal(rawIdResponse.status, 400);
+    assert.equal(calledSupra, false);
   });
 });

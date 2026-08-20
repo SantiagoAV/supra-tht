@@ -9,7 +9,7 @@ const secret = "test-quote-signing-secret";
 const payload = {
   quoteId: "quote-1",
   initialCurrency: "COP" as const,
-  initialAmount: 1_400_000,
+  initialAmount: 140_000_000,
   finalCurrency: "USD" as const,
   finalAmount: ORDER_FINAL_AMOUNT + 1_000,
   finalAmountWithoutFee: ORDER_FINAL_AMOUNT,

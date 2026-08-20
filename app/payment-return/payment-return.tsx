@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
-import { PAYIN_STORAGE_KEY } from "../../lib/payin-session";
+import { readStoredPayinProof } from "../../lib/payin-session";
 import styles from "./payment-return.module.css";
 
 type PaymentStatus = {
@@ -43,19 +43,23 @@ function formatUsd(amount: number): string {
 }
 
 export default function PaymentReturn() {
-  const [payinId, setPayinId] = useState<string | null>(null);
+  const [statusProof, setStatusProof] = useState<string | null>(null);
   const [status, setStatus] = useState<PaymentStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isChecking, setIsChecking] = useState(false);
   const [hasReadSession, setHasReadSession] = useState(false);
 
-  const checkStatus = useCallback(async (id: string) => {
+  const checkStatus = useCallback(async (proof: string) => {
     setError(null);
+    setStatus(null);
     setIsChecking(true);
 
     try {
-      const response = await fetch(`/api/payment-status?id=${encodeURIComponent(id)}`, {
+      const response = await fetch("/api/payment-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         cache: "no-store",
+        body: JSON.stringify({ statusProof: proof }),
       });
       const payload: unknown = await response.json();
 
@@ -65,6 +69,7 @@ export default function PaymentReturn() {
 
       setStatus(payload);
     } catch (requestError) {
+      setStatus(null);
       setError(requestError instanceof Error ? requestError.message : errorMessage(null));
     } finally {
       setIsChecking(false);
@@ -73,12 +78,12 @@ export default function PaymentReturn() {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      const storedPayinId = window.sessionStorage.getItem(PAYIN_STORAGE_KEY);
-      setPayinId(storedPayinId);
+      const storedStatusProof = readStoredPayinProof(window.sessionStorage);
+      setStatusProof(storedStatusProof);
       setHasReadSession(true);
 
-      if (storedPayinId) {
-        void checkStatus(storedPayinId);
+      if (storedStatusProof) {
+        void checkStatus(storedStatusProof);
       }
     }, 0);
 
@@ -86,8 +91,8 @@ export default function PaymentReturn() {
   }, [checkStatus]);
 
   const retry = () => {
-    if (payinId) {
-      void checkStatus(payinId);
+    if (statusProof) {
+      void checkStatus(statusProof);
     }
   };
 
@@ -98,7 +103,7 @@ export default function PaymentReturn() {
 
         {!hasReadSession ? <p>Checking payment status…</p> : null}
 
-        {hasReadSession && !payinId ? (
+        {hasReadSession && !statusProof ? (
           <>
             <h1>We couldn’t verify this payment</h1>
             <p>Return to the checkout to start a new payment.</p>
@@ -106,9 +111,9 @@ export default function PaymentReturn() {
           </>
         ) : null}
 
-        {payinId && isChecking && !status ? <p>Checking payment status…</p> : null}
+        {statusProof && isChecking && !status ? <p>Checking payment status…</p> : null}
 
-        {payinId && error ? (
+        {statusProof && error ? (
           <>
             <h1>We couldn’t verify your payment</h1>
             <p>{error}</p>
@@ -116,7 +121,7 @@ export default function PaymentReturn() {
           </>
         ) : null}
 
-        {payinId && status && status.status !== "PAID" && !error ? (
+        {statusProof && status && status.status !== "PAID" && !error ? (
           <>
             <h1>Payment is not complete yet</h1>
             <p>Current status: {status?.status ?? "Checking"}</p>
@@ -127,7 +132,7 @@ export default function PaymentReturn() {
           </>
         ) : null}
 
-        {status?.status === "PAID" && status.balance === null ? (
+        {status?.status === "PAID" && status.balance === null && !error ? (
           <>
             <h1>Payment confirmed</h1>
             <p>Your USD balance is temporarily unavailable. You can check again now.</p>
@@ -137,7 +142,7 @@ export default function PaymentReturn() {
           </>
         ) : null}
 
-        {status?.status === "PAID" && status.balance ? (
+        {status?.status === "PAID" && status.balance && !error ? (
           <>
             <h1>Payment confirmed</h1>
             <p>Your updated USD balance</p>

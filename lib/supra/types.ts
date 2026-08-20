@@ -27,9 +27,13 @@ export type SupraQuote = {
   };
 };
 
-export type SupraPayin = {
+export type SupraCreatedPayin = {
   id: string;
   paymentLink: string;
+  status: string;
+};
+
+export type SupraPayinStatus = {
   status: string;
 };
 
@@ -158,7 +162,7 @@ export function parseQuote(value: unknown): SupraQuote {
   };
 }
 
-export function parsePayin(value: unknown): SupraPayin {
+export function parseCreatedPayin(value: unknown): SupraCreatedPayin {
   const payin = responseRecord(value, "Payin");
 
   return {
@@ -166,6 +170,12 @@ export function parsePayin(value: unknown): SupraPayin {
     paymentLink: requiredString(payin.paymentLink, "Payin payment link"),
     status: requiredString(payin.status, "Payin status"),
   };
+}
+
+export function parsePayinStatus(value: unknown): SupraPayinStatus {
+  const payin = responseRecord(value, "Payin status");
+
+  return { status: requiredString(payin.status, "Payin status") };
 }
 
 export function parseBalances(value: unknown): SupraBalance[] {

@@ -1,4 +1,5 @@
 import { SupraClient, type PayinRequest } from "../../../lib/supra/client.ts";
+import { createPayinProof } from "../../../lib/supra/payin-proof.ts";
 import { type QuoteProofPayload, verifyQuoteProof } from "../../../lib/supra/quote-proof.ts";
 
 type PayerInput = {
@@ -103,7 +104,10 @@ export async function POST(request: Request) {
       quoteId: quote.quoteId,
     });
 
-    return Response.json({ id: payment.id, paymentLink: payment.paymentLink });
+    return Response.json({
+      paymentLink: payment.paymentLink,
+      statusProof: createPayinProof({ payinId: payment.id }),
+    });
   } catch {
     return Response.json(
       { error: "Unable to create payment. Request a new quote and try again." },

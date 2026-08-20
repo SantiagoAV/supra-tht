@@ -15,7 +15,7 @@ export type QuoteProofPayload = {
   expiresAt: string;
 };
 
-function signingSecret(secret = process.env.QUOTE_SIGNING_SECRET): string {
+function signingSecret(secret = process.env.PROOF_SIGNING_SECRET): string {
   if (!secret) {
     throw new SupraServiceError("Quote signing is not configured.");
   }

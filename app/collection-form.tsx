@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { PAYIN_STORAGE_KEY } from "../lib/payin-session";
+import { quoteHasExpired, quoteTimeRemaining } from "../lib/quote-expiry";
 import styles from "./page.module.css";
 
 const ORDER_TOTAL_USD = 349;
@@ -21,8 +22,8 @@ type Quote = {
 };
 
 type Payin = {
-  id: string;
   paymentLink: string;
+  statusProof: string;
 };
 
 type PayerField =
@@ -82,7 +83,11 @@ function isQuote(value: unknown): value is Quote {
 }
 
 function isPayin(value: unknown): value is Payin {
-  return isRecord(value) && typeof value.id === "string" && typeof value.paymentLink === "string";
+  return (
+    isRecord(value) &&
+    typeof value.paymentLink === "string" &&
+    typeof value.statusProof === "string"
+  );
 }
 
 function parseErrorMessage(value: unknown, fallback: string): string {
@@ -180,15 +185,14 @@ export default function CollectionForm() {
     return () => window.clearInterval(interval);
   }, [quote]);
 
-  const quoteTimeRemaining = useMemo(() => {
+  const currentQuoteTimeRemaining = useMemo(() => {
     if (!quote) {
       return 0;
     }
 
-    const expiryTime = Date.parse(quote.expiresAt);
-    return Number.isFinite(expiryTime) ? expiryTime - currentTime : 0;
+    return quoteTimeRemaining(quote.expiresAt, currentTime);
   }, [currentTime, quote]);
-  const quoteHasExpired = quote !== null && quoteTimeRemaining <= 0;
+  const currentQuoteHasExpired = quote !== null && quoteHasExpired(quote.expiresAt, currentTime);
 
   function updateField(field: PayerField, value: string) {
     setPayerDetails((current) => ({ ...current, [field]: value }));
@@ -252,7 +256,7 @@ export default function CollectionForm() {
       return;
     }
 
-    if (quoteHasExpired) {
+    if (currentQuoteHasExpired) {
       setPayinError("This quote has expired. Get a new quote before paying.");
       return;
     }
@@ -274,7 +278,7 @@ export default function CollectionForm() {
         throw new Error(parseErrorMessage(payload, "Unable to create payment. Please try again."));
       }
 
-      window.sessionStorage.setItem(PAYIN_STORAGE_KEY, payload.id);
+      window.sessionStorage.setItem(PAYIN_STORAGE_KEY, payload.statusProof);
       window.location.assign(payload.paymentLink);
     } catch (error) {
       setPayinError(error instanceof Error ? error.message : "Unable to create payment. Please try again.");
@@ -310,7 +314,7 @@ export default function CollectionForm() {
 
           {quote ? (
             <section
-              className={`${styles.quoteCard} ${quoteHasExpired ? styles.expiredQuote : ""}`}
+              className={`${styles.quoteCard} ${currentQuoteHasExpired ? styles.expiredQuote : ""}`}
               aria-live="polite"
             >
               <div className={styles.quoteHeader}>
@@ -319,8 +323,8 @@ export default function CollectionForm() {
                   <strong>{formatCopMinorUnits(quote.initialAmount)}</strong>
                 </div>
                 <div className={styles.timer}>
-                  <span>{quoteHasExpired ? "Expired" : "Expires in"}</span>
-                  <strong>{formatTimeRemaining(quoteTimeRemaining)}</strong>
+                  <span>{currentQuoteHasExpired ? "Expired" : "Expires in"}</span>
+                  <strong>{formatTimeRemaining(currentQuoteTimeRemaining)}</strong>
                 </div>
               </div>
               <p className={styles.quoteSummary}>
@@ -342,7 +346,7 @@ export default function CollectionForm() {
                   </dd>
                 </div>
               </dl>
-              {quoteHasExpired ? <p>Get a new quote before paying.</p> : null}
+              {currentQuoteHasExpired ? <p>Get a new quote before paying.</p> : null}
             </section>
           ) : null}
 
@@ -383,7 +387,11 @@ export default function CollectionForm() {
               </label>
             </div>
             {payinError ? <p className={styles.paymentError}>{payinError}</p> : null}
-            <button className={styles.paymentButton} type="submit" disabled={isCreatingPayin}>
+            <button
+              className={styles.paymentButton}
+              type="submit"
+              disabled={isCreatingPayin || currentQuoteHasExpired}
+            >
               {isCreatingPayin ? "Opening payment…" : "Continue to payment"}
             </button>
           </form>
